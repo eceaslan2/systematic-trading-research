@@ -3,10 +3,8 @@
 Can trend and momentum signals generate robust risk-adjusted returns across
 different assets and market regimes after transaction costs?
 
-The emphasis is on **robust** — not on posting a spectacular headline return.
-This repo is a research notebook + a small from-scratch backtesting engine.
-The goal is to write a hypothesis first, measure risk properly, and be honest
-when something fails out-of-sample.
+Emphasis on **robust** — not on a flashy headline return. Hypothesis first,
+proper backtest hygiene, risk metrics, and honest reporting when things fail.
 
 ## Research question
 
@@ -25,20 +23,22 @@ Working hypothesis (written before looking at backtest results):
 Data → Signal → Position sizing → Execution → Costs → Portfolio → Evaluation
 ```
 
-Signals are pre-registered (trend / momentum / EMA crossover). We do **not**
-try twenty indicators and keep the three that worked — that is data snooping.
+Pre-registered signals (no indicator fishing):
+
+- Trend: `1(P > MA_200)`
+- Momentum: 60-day return, signed
+- EMA crossover: 50 / 200
 
 ### Backtesting safeguards
 
 - No look-ahead bias
 - Signals lagged before execution (`position = signal.shift(1)`)
-- Transaction costs included (0 / 5 / 10 bps scenarios)
-- Train / test periods separated (in-sample vs out-of-sample)
-- Parameter sensitivity and regime splits before claiming robustness
+- Transaction costs included (0 / 5 / 10 bps)
+- Vol targeting with leverage cap
+- Train / test periods separated (2010–2020 vs 2021–2026)
+- Parameter sensitivity + regime splits + block bootstrap
 
 ## Asset universe (v1)
-
-Liquid ETF proxies, daily OHLCV, history from ~2010:
 
 | Ticker | Role |
 |--------|------|
@@ -51,18 +51,94 @@ Liquid ETF proxies, daily OHLCV, history from ~2010:
 | HYG | High-yield credit |
 | VNQ | US REITs |
 
+Sample after cleaning: **2010-01 → 2026-08** (daily).
+
+## Key results
+
+Full sample, vol-targeted, **5 bps** costs:
+
+| Strategy | Return | Vol | Sharpe | Max DD | Turnover |
+|----------|--------|-----|--------|--------|----------|
+| Buy & Hold | 6.0% | 10.5% | **0.57** | -25% | 0 |
+| Trend | 2.1% | 8.9% | 0.23 | -37% | 25 |
+| Momentum | 0.6% | 6.2% | 0.10 | -16% | 28 |
+| EMA | 1.4% | 5.7% | 0.24 | -14% | 5 |
+| Combined | 2.9% | 8.6% | 0.34 | -36% | 20 |
+
+![Equity curves](results/equity_curve.png)
+
+### Cost sensitivity (Combined)
+
+| Costs | Sharpe |
+|-------|--------|
+| 0 bps | 0.46 |
+| 5 bps | 0.34 |
+| 10 bps | 0.22 |
+
+Profitability decays quickly once frictions are realistic.
+
+### Out-of-sample
+
+| | In-sample (≤2020) Sharpe | Out-of-sample (2021–) Sharpe |
+|--|--------------------------|------------------------------|
+| Combined | 0.61 | **0.10** |
+| Buy & Hold | 0.35 | **1.09** |
+
+Performance deteriorated materially out-of-sample. Part of the apparent
+historical edge looks period-specific / fragile — especially vs a boring
+equal-weight buy & hold through 2021–2026.
+
+### Regimes (Combined @ 5 bps)
+
+| Regime | Sharpe |
+|--------|--------|
+| Low vol | 0.67 |
+| High vol | 0.18 |
+| Trending | 0.45 |
+| Sideways | **-1.00** |
+
+Fits the hypothesis: usefulness depends on regime. Sideways markets hurt.
+
+### Robustness extras
+
+- EMA fast/slow heatmap: nearby params don't show a magical isolated peak at one cell — see `results/parameter_sensitivity.png`
+- Bootstrap Sharpe 5–95% band ≈ **[-0.06, 0.80]** (observed ~0.34). Edge could reasonably be noise.
+- ML gate (walk-forward logistic on SPY trend): classifier AUC ~0.64, but gating **did not** beat plain trend (Sharpe 0.89 → 0.67)
+
+![Drawdown](results/drawdown.png)
+
+![Parameter sensitivity](results/parameter_sensitivity.png)
+
+![Bootstrap](results/bootstrap_distributions.png)
+
+## What didn't work
+
+Favorite section.
+
+> Short-horizon / signed momentum looked busy in-sample but was the weakest
+> full-sample Sharpe after costs, with the highest turnover.
+
+> Combined multi-asset trend overlay underperformed equal-weight buy & hold
+> on the full sample and basically collapsed out-of-sample (Sharpe 0.61 → 0.10)
+> while buy & hold strengthened.
+
+> Logistic/RF regime gating on SPY trend reduced drawdown a bit but also
+> reduced Sharpe — not a free lunch.
+
+> Trying to be "always in the market with a clever signal" was worse than
+> accepting that simple diversification already does a lot of the job.
+
 ## Repo layout
 
 ```
 systematic-trading-research/
 ├── README.md
 ├── requirements.txt
-├── data/
-│   ├── raw/            # downloaded OHLCV (gitignored)
-│   └── processed/
+├── scripts/run_pipeline.py   # regenerates results/
+├── data/                     # raw OHLCV cached locally (gitignored)
 ├── notebooks/
 │   ├── 01_data_exploration.ipynb
-│   ├── 02_signal_research.ipynb      (next)
+│   ├── 02_signal_research.ipynb
 │   ├── 03_backtesting.ipynb
 │   ├── 04_regime_analysis.ipynb
 │   └── 05_robustness.ipynb
@@ -71,9 +147,12 @@ systematic-trading-research/
 │   ├── signals.py
 │   ├── portfolio.py
 │   ├── backtest.py
-│   └── metrics.py
+│   ├── metrics.py
+│   ├── regimes.py
+│   ├── robustness.py
+│   └── ml_regimes.py
 ├── tests/
-└── results/
+└── results/                  # tables + figures
 ```
 
 ## Setup
@@ -86,49 +165,10 @@ python -m venv .venv
 source .venv/bin/activate
 
 pip install -r requirements.txt
-```
-
-Download / refresh the universe (also happens automatically from the notebook):
-
-```bash
-python -c "from src.data import download_universe; download_universe()"
-```
-
-Run the first notebook:
-
-```bash
+python scripts/run_pipeline.py
+pytest -q
 jupyter notebook notebooks/01_data_exploration.ipynb
 ```
-
-Tests:
-
-```bash
-pytest -q
-```
-
-## Status
-
-| Step | Status |
-|------|--------|
-| Asset universe + data exploration | done (`01_data_exploration.ipynb`) |
-| Signal research | planned |
-| Backtest engine + costs | code in `src/`, notebook pending |
-| Vol targeting / risk metrics | scaffolded in `src/` |
-| Out-of-sample / sensitivity / regimes | planned |
-| Bootstrap + small ML regime extension | later |
-
-## Key results
-
-*(fill after running notebooks — include equity curve, cost sensitivity, and OOS)*
-
-## What didn't work
-
-*(favorite section — document failed ideas instead of hiding them)*
-
-Example of the tone we want later:
-
-> Short-horizon momentum looked fine in-sample but deteriorated substantially
-> after transaction costs.
 
 ## Disclaimer
 

@@ -17,9 +17,12 @@ data/processed/*
 !data/raw/.gitkeep
 !data/processed/.gitkeep
 
-# Results / plots (regenerate locally)
+# Results — keep generated plots/tables in git for the README
 results/*
 !results/.gitkeep
+!results/*.png
+!results/*.csv
+!results/*.json
 
 # IDE / OS
 .idea/
