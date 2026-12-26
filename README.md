@@ -1,5 +1,7 @@
 # Systematic Multi-Asset Trading Research
 
+**Research recorded since:** August 2026 · **Public repository created:** 8 August 2026 · **Status:** Research portfolio
+
 Can trend and momentum signals generate robust risk-adjusted returns across
 different assets and market regimes after transaction costs?
 
